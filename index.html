@@ -250,7 +250,7 @@ canvas{border-radius:3px;display:block;width:100%;max-width:540px;height:auto;}
       <div class="admin-section" style="margin-top:28px">
         <div class="admin-section-title">🔄 Sincronizar dispositivos</div>
         <button class="btn-save-admin" onclick="exportConfig()">📤 COPIAR CONFIGURACIÓN</button>
-        <textarea id="cfgBox" placeholder="Pegá acá la configuración copiada desde otro dispositivo" style="width:100%;height:70px;margin-top:10px;background:#111;color:#ccc;border:1px solid #333;font-size:.7rem;padding:8px"></textarea>
+        <textarea id="cfgBox" placeholder="Pegá acá todas las partes (una debajo de otra) y apretá IMPORTAR" style="width:100%;height:70px;margin-top:10px;background:#111;color:#ccc;border:1px solid #333;font-size:.7rem;padding:8px"></textarea>
         <button class="btn-save-admin" onclick="importConfig()">📥 IMPORTAR CONFIGURACIÓN</button>
         <div id="cfgMsg" style="font-size:.75rem;color:#888;margin-top:8px"></div>
       </div>
@@ -822,22 +822,40 @@ function autoSaveRules(){
   CONFIG.periodRules[activePTab]={minPTS:parseInt(document.getElementById('rMinPTS').value)||4,REB:parseInt(document.getElementById('rREB').value)||3,AST:parseInt(document.getElementById('rAST').value)||3,threepm:parseInt(document.getElementById('r3PM').value)||3,pm:parseInt(document.getElementById('rPM').value)||10,fgPct:parseFloat(document.getElementById('rFG').value)||62.5};
   saveConfig(CONFIG);
 }
+let _cfgParts=[];
 function exportConfig(){
-  const t=JSON.stringify(CONFIG),box=document.getElementById('cfgBox'),msg=document.getElementById('cfgMsg');
-  box.value=t;
-  const done=()=>{msg.textContent='✓ Copiada. Pegala en el otro dispositivo y apretá IMPORTAR.';};
-  if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(t).then(done,()=>{box.select();msg.textContent='Copiá el texto de arriba manualmente.';});}
-  else{box.select();msg.textContent='Copiá el texto de arriba manualmente.';}
+  // se parte en trozos chicos para que entren en WhatsApp (límite de largo por mensaje)
+  const txt=btoa(unescape(encodeURIComponent(JSON.stringify(CONFIG))));
+  const SZ=12000,n=Math.ceil(txt.length/SZ);_cfgParts=[];
+  for(let i=0;i<n;i++)_cfgParts.push('BA1|'+(i+1)+'/'+n+'|'+txt.slice(i*SZ,(i+1)*SZ));
+  const msg=document.getElementById('cfgMsg');
+  msg.innerHTML='Copiá y mandá cada parte por separado (en orden):<br>'+_cfgParts.map((_,i)=>`<button class="btn-save-admin" style="margin-top:6px" onclick="copyPart(${i},this)">📋 COPIAR PARTE ${i+1} DE ${n}</button>`).join('');
+}
+function copyPart(i,btn){
+  const t=_cfgParts[i],old=btn.textContent;
+  const ok=()=>{btn.textContent='✅ COPIADA';setTimeout(()=>btn.textContent=old,2000);};
+  if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(t).then(ok,()=>{document.getElementById('cfgBox').value=t;document.getElementById('cfgBox').select();});
+  else{document.getElementById('cfgBox').value=t;document.getElementById('cfgBox').select();}
 }
 function importConfig(){
-  const msg=document.getElementById('cfgMsg');
+  const msg=document.getElementById('cfgMsg'),raw=document.getElementById('cfgBox').value.trim();
   try{
-    const c=JSON.parse(document.getElementById('cfgBox').value.trim());
+    let json;
+    if(raw[0]==='{')json=raw;
+    else{
+      const parts={};let total=0,m;const re=/BA1\|(\d+)\/(\d+)\|([A-Za-z0-9+\/=]+)/g;
+      while((m=re.exec(raw))){parts[+m[1]]=m[3];total=+m[2];}
+      for(let i=1;i<=total;i++)if(!parts[i])throw new Error('Falta la parte '+i+' de '+total);
+      if(!total)throw new Error('formato');
+      let b64='';for(let i=1;i<=total;i++)b64+=parts[i];
+      json=decodeURIComponent(escape(atob(b64)));
+    }
+    const c=JSON.parse(json);
     if(!Array.isArray(c.players)||!c.periodRules)throw new Error('formato');
     ['1Q','3Q','HT','FIN'].forEach(p=>{if(!c.periodRules[p])c.periodRules[p]={...DEFAULT_PERIOD_RULES};});
     CONFIG=c;registerCustomEmojis();saveConfig(CONFIG);renderAdminPlayers();renderPeriodRules(activePTab);initPlayersGrid();
     msg.textContent='✓ Configuración importada';
-  }catch(e){msg.textContent='⚠️ El texto no es una configuración válida';}
+  }catch(e){msg.textContent='⚠️ '+(String(e.message).startsWith('Falta')?e.message:'El texto no es una configuración válida');}
 }
 function saveAdmin(){
   autoSaveRules();initPlayersGrid();
