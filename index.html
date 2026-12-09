@@ -39,6 +39,7 @@ html,body{background:#0a0a0a;color:var(--white);font-family:'Barlow Condensed',s
 .err{display:none;font-family:'DM Mono',monospace;font-size:.72rem;color:#ff5555;max-width:560px;padding:10px 14px;background:rgba(255,50,50,.06);border:1px solid rgba(255,50,50,.15);border-radius:2px;line-height:1.6;}
 #outWrap,#previaOutWrap{display:none;flex-direction:column;align-items:center;gap:12px;width:100%;max-width:560px;}
 canvas{border-radius:3px;display:block;width:100%;max-width:540px;height:auto;}
+#cardImg,#previaImg{display:none;border-radius:3px;width:100%;max-width:540px;height:auto;-webkit-touch-callout:default;-webkit-user-select:auto;user-select:auto;}
 .btn-row{display:flex;gap:8px;width:100%;flex-wrap:wrap;}
 .btn-dl{flex:1;min-width:110px;padding:11px 6px;font-family:'Bebas Neue',sans-serif;font-size:.75rem;letter-spacing:2px;border-radius:2px;cursor:pointer;border:none;background:var(--red);color:#fff;text-align:center;}
 .btn-dl .fmt{font-size:.55rem;letter-spacing:1px;opacity:.6;display:block;margin-top:1px;}
@@ -126,11 +127,13 @@ canvas{border-radius:3px;display:block;width:100%;max-width:540px;height:auto;}
   <div class="err" id="errMsg"></div>
   <div id="outWrap">
     <canvas id="cardCanvas"></canvas>
+    <img id="cardImg" alt="Stats">
     <div class="btn-row">
       <button class="btn-dl" onclick="downloadStats(1080,1080)">📸 1080×1080<span class="fmt">Feed</span></button>
       <button class="btn-dl" onclick="downloadStats(1080,1350)">📸 1080×1350<span class="fmt">Portrait</span></button>
       <button class="btn-dl" onclick="downloadStats(1080,1920)">📸 1080×1920<span class="fmt">Stories</span></button>
     </div>
+    <button class="btn-cp" onclick="copyImg('cardCanvas',this)">🖼️ COPIAR IMAGEN</button>
     <button class="btn-cp" id="btnCp" onclick="copyTxt()">📋 COPIAR TEXTO</button>
   </div>
   <a class="admin-link" href="#" onclick="openAdmin();return false;">⚙ admin</a>
@@ -172,10 +175,12 @@ canvas{border-radius:3px;display:block;width:100%;max-width:540px;height:auto;}
   <div class="err" id="previaErr"></div>
   <div id="previaOutWrap">
     <canvas id="previaCanvas"></canvas>
+    <img id="previaImg" alt="Previa">
     <div class="btn-row">
       <button class="btn-dl" onclick="downloadPrevia(1080,1920)">📸 1080×1920<span class="fmt">Stories</span></button>
       <button class="btn-dl" onclick="downloadPrevia(1080,1080)">📸 1080×1080<span class="fmt">Feed</span></button>
     </div>
+    <button class="btn-cp" onclick="copyImg('previaCanvas',this)">🖼️ COPIAR IMAGEN</button>
   </div>
 </div>
 
@@ -242,6 +247,13 @@ canvas{border-radius:3px;display:block;width:100%;max-width:540px;height:auto;}
       </div>
       <button class="btn-save-admin" onclick="saveAdmin()">💾 GUARDAR</button>
       <div class="save-ok" id="saveOk">✓ GUARDADO</div>
+      <div class="admin-section" style="margin-top:28px">
+        <div class="admin-section-title">🔄 Sincronizar dispositivos</div>
+        <button class="btn-save-admin" onclick="exportConfig()">📤 COPIAR CONFIGURACIÓN</button>
+        <textarea id="cfgBox" placeholder="Pegá acá la configuración copiada desde otro dispositivo" style="width:100%;height:70px;margin-top:10px;background:#111;color:#ccc;border:1px solid #333;font-size:.7rem;padding:8px"></textarea>
+        <button class="btn-save-admin" onclick="importConfig()">📥 IMPORTAR CONFIGURACIÓN</button>
+        <div id="cfgMsg" style="font-size:.75rem;color:#888;margin-top:8px"></div>
+      </div>
     </div>
   </div>
 </div>
@@ -378,6 +390,59 @@ function parseLine(line){
   return{emojiKey,surname,pts:pm?pm[1]:'0',afterPts:right.replace(/\d+\s*PTS\s*\|?\s*/,'').trim()};
 }
 
+function blurBg(ctx,off,W,H){
+  // blur y escalado hechos a mano: mismo resultado en PC y celular
+  const w=off.width,h=off.height,src=off.getContext('2d').getImageData(0,0,w,h).data;
+  let a=new Float32Array(w*h*3),b=new Float32Array(w*h*3);
+  for(let i=0;i<w*h;i++){a[i*3]=src[i*4];a[i*3+1]=src[i*4+1];a[i*3+2]=src[i*4+2];}
+  const R=3;
+  const pass=(from,to,horiz)=>{
+    const len=horiz?w:h,lines=horiz?h:w;
+    for(let l=0;l<lines;l++)for(let c=0;c<3;c++){
+      const idx=t=>(horiz?(l*w+t):(t*w+l))*3+c;
+      let sum=0;for(let k=-R;k<=R;k++)sum+=from[idx(Math.min(len-1,Math.max(0,k)))];
+      for(let t=0;t<len;t++){to[idx(t)]=sum/(2*R+1);
+        sum+=from[idx(Math.min(len-1,t+R+1))]-from[idx(Math.max(0,t-R))];}
+    }
+  };
+  for(let n=0;n<2;n++){pass(a,b,true);pass(b,a,false);}
+  const out=ctx.createImageData(W,H),o=out.data;
+  for(let y=0;y<H;y++){
+    const fy=Math.min(h-1,Math.max(0,(y+0.5)*h/H-0.5)),y0=Math.floor(fy),y1=Math.min(h-1,y0+1),ty=fy-y0;
+    for(let x=0;x<W;x++){
+      const fx=Math.min(w-1,Math.max(0,(x+0.5)*w/W-0.5)),x0=Math.floor(fx),x1=Math.min(w-1,x0+1),tx=fx-x0;
+      const p=(y*W+x)*4;
+      for(let c=0;c<3;c++){
+        const v00=a[(y0*w+x0)*3+c],v10=a[(y0*w+x1)*3+c],v01=a[(y1*w+x0)*3+c],v11=a[(y1*w+x1)*3+c];
+        o[p+c]=(v00*(1-tx)+v10*tx)*(1-ty)+(v01*(1-tx)+v11*tx)*ty;
+      }
+      o[p+3]=255;
+    }
+  }
+  ctx.putImageData(out,0,0);
+}
+function syncImg(cvId,imId){
+  // la vista previa es una <img>: en el celular se puede mantener apretada y copiar
+  try{const cv=document.getElementById(cvId),im=document.getElementById(imId);im.src=cv.toDataURL('image/png');im.style.display='block';cv.style.display='none';}catch(e){}
+}
+async function copyImg(id,btn){
+  const cv=document.getElementById(id),old=btn.textContent;
+  const flash=t=>{btn.textContent=t;setTimeout(()=>btn.textContent=old,2500);};
+  try{
+    if(navigator.clipboard&&window.ClipboardItem){
+      await navigator.clipboard.write([new ClipboardItem({'image/png':new Promise((res,rej)=>cv.toBlob(b=>b?res(b):rej(),'image/png'))})]);
+      flash('✅ IMAGEN COPIADA');return;
+    }
+    throw new Error('noclip');
+  }catch(e){
+    try{
+      const blob=await new Promise(res=>cv.toBlob(res,'image/png'));
+      const f=new File([blob],'blazers.png',{type:'image/png'});
+      if(navigator.canShare&&navigator.canShare({files:[f]})){await navigator.share({files:[f]});return;}
+    }catch(e2){}
+    flash('Mantené apretada la imagen y tocá Copiar');
+  }
+}
 function drawStats(W,H,preview){
   const cv=document.getElementById('cardCanvas');cv.width=W;cv.height=H;
   if(preview){cv.style.width='100%';cv.style.maxWidth='540px';cv.style.height='auto';}
@@ -393,9 +458,7 @@ function drawStats(W,H,preview){
     const offCtx=off.getContext('2d');
     offCtx.drawImage(bgImg,bx/8,by/8,bw/8,bh/8);
     // Scale back up - this creates natural blur
-    ctx.drawImage(off,0,0,W,H);
-    // Second pass slightly offset for more blur
-    ctx.globalAlpha=0.5;ctx.drawImage(off,-2,-2,W+4,H+4);ctx.globalAlpha=1;
+    blurBg(ctx,off,W,H);
     // Dark overlay for brightness+saturation effect
     ctx.fillStyle='rgba(0,0,0,0.82)';ctx.fillRect(0,0,W,H);
     const gH=ctx.createLinearGradient(0,0,W,0);gH.addColorStop(0,'#E03A3E');gH.addColorStop(1,'rgba(224,58,62,0.1)');ctx.fillStyle=gH;ctx.fillRect(0,0,W,6);
@@ -411,8 +474,8 @@ function drawStats(W,H,preview){
     ctx.font='bold '+sepFs+'px "Bebas Neue",sans-serif';const sep=' · ',sepW=ctx.measureText(sep).width;
     const sY=PAD+qFs*0.92,sX=W-PAD-(sbW+sepW+srW);
     ctx.font='bold '+sFs+'px "Bebas Neue",sans-serif';ctx.fillStyle='#fff';ctx.textAlign='left';ctx.fillText(sb,sX,sY);
-    ctx.font='bold '+sepFs+'px "Bebas Neue",sans-serif';ctx.fillStyle='rgba(255,255,255,0.22)';ctx.fillText(sep,sX+sbW,sY-Math.round(4*sc));
-    ctx.font='bold '+sFs+'px "Bebas Neue",sans-serif';ctx.fillStyle='rgba(255,255,255,0.38)';ctx.fillText(sr,sX+sbW+sepW,sY);
+    ctx.font='bold '+sepFs+'px "Bebas Neue",sans-serif';ctx.fillStyle='rgba(255,255,255,0.5)';ctx.fillText(sep,sX+sbW,sY-Math.round(4*sc));
+    ctx.font='bold '+sFs+'px "Bebas Neue",sans-serif';ctx.fillStyle='#fff';ctx.fillText(sr,sX+sbW+sepW,sY);
     ctx.font=Math.round(38*sc)+'px "Bebas Neue",sans-serif';ctx.fillStyle='rgba(255,255,255,0.38)';ctx.textAlign='right';ctx.fillText('vs '+rival,W-PAD,sY+Math.round(46*sc));
     const headerH=Math.round(H*(H>1080?0.18:0.22)),divY=PAD+headerH;
     ctx.strokeStyle='rgba(255,255,255,0.07)';ctx.lineWidth=Math.round(1.5*sc);ctx.beginPath();ctx.moveTo(PAD,divY);ctx.lineTo(W-PAD,divY);ctx.stroke();
@@ -420,7 +483,7 @@ function drawStats(W,H,preview){
     const totH=teamTotals?Math.round(52*sc):0,totY=lY-totH-Math.round(10*sc);
     const topY=divY+Math.round(18*sc),availH=totY-Math.round(8*sc)-topY;
     const n=statsLines.length;
-    if(!n){ctx.globalAlpha=0.5;ctx.drawImage(logoImg,W/2-lW/2,lY,lW,logoH);ctx.globalAlpha=1;if(preview)document.getElementById('outWrap').style.display='flex';return;}
+    if(!n){ctx.globalAlpha=0.5;ctx.drawImage(logoImg,W/2-lW/2,lY,lW,logoH);ctx.globalAlpha=1;if(preview){document.getElementById('outWrap').style.display='flex';syncImg('cardCanvas','cardImg');}return;}
     const rowH=availH/n;
     const nSz=Math.min(Math.round(50*sc),Math.max(Math.round(24*sc),Math.round(rowH*0.56)));
     const stSz=Math.min(Math.round(26*sc),Math.max(Math.round(14*sc),Math.round(rowH*0.34)));
@@ -451,7 +514,7 @@ function drawStats(W,H,preview){
       ctx.fillText(ts2,W-PAD-10,totY+Math.round(34*sc));
     }
     ctx.globalAlpha=0.5;ctx.drawImage(logoImg,W/2-lW/2,lY,lW,logoH);ctx.globalAlpha=1;
-    if(preview)document.getElementById('outWrap').style.display='flex';
+    if(preview){document.getElementById('outWrap').style.display='flex';syncImg('cardCanvas','cardImg');}
   };
   if(bgImg.complete&&bgImg.naturalWidth>0)draw();else bgImg.onload=draw;
 }
@@ -547,8 +610,7 @@ function drawPrevia(W,H,preview,starters,rival,rivalLogo,hora,local){
     const off=document.createElement('canvas');off.width=offW;off.height=offH;
     const offCtx=off.getContext('2d');
     offCtx.drawImage(bgImg,bx/8,by/8,bw/8,bh/8);
-    ctx.drawImage(off,0,0,W,H);
-    ctx.globalAlpha=0.5;ctx.drawImage(off,-2,-2,W+4,H+4);ctx.globalAlpha=1;
+    blurBg(ctx,off,W,H);
     ctx.fillStyle='rgba(0,0,0,0.85)';ctx.fillRect(0,0,W,H);
     const gT=ctx.createLinearGradient(0,0,W,0);gT.addColorStop(0,'#E03A3E');gT.addColorStop(1,'rgba(224,58,62,0.05)');ctx.fillStyle=gT;ctx.fillRect(0,0,W,8);
     const gL=ctx.createLinearGradient(0,0,0,H*0.3);gL.addColorStop(0,'#E03A3E');gL.addColorStop(1,'rgba(224,58,62,0)');ctx.fillStyle=gL;ctx.fillRect(0,8,7,H);ctx.fillRect(W-7,8,7,H);
@@ -587,7 +649,7 @@ function drawPrevia(W,H,preview,starters,rival,rivalLogo,hora,local){
     ctx.font='bold '+lFsz+'px "Bebas Neue",sans-serif';ctx.fillStyle='rgba(224,58,62,0.9)';ctx.textAlign='center';ctx.fillText(ls2,hCX,localY);
     const lH=64,lW2=logoImg.width>0?logoImg.width*(lH/logoImg.height):lH;
     ctx.globalAlpha=0.5;ctx.drawImage(logoImg,W/2-lW2/2,H-PAD-lH+10,lW2,lH);ctx.globalAlpha=1;
-    if(preview)document.getElementById('previaOutWrap').style.display='flex';
+    if(preview){document.getElementById('previaOutWrap').style.display='flex';syncImg('previaCanvas','previaImg');}
   };
   if(bgImg.complete&&bgImg.naturalWidth>0)draw();else bgImg.onload=draw;
 }
@@ -759,6 +821,23 @@ function autoSaveRules(){
   if(!document.getElementById('rMinPTS'))return;
   CONFIG.periodRules[activePTab]={minPTS:parseInt(document.getElementById('rMinPTS').value)||4,REB:parseInt(document.getElementById('rREB').value)||3,AST:parseInt(document.getElementById('rAST').value)||3,threepm:parseInt(document.getElementById('r3PM').value)||3,pm:parseInt(document.getElementById('rPM').value)||10,fgPct:parseFloat(document.getElementById('rFG').value)||62.5};
   saveConfig(CONFIG);
+}
+function exportConfig(){
+  const t=JSON.stringify(CONFIG),box=document.getElementById('cfgBox'),msg=document.getElementById('cfgMsg');
+  box.value=t;
+  const done=()=>{msg.textContent='✓ Copiada. Pegala en el otro dispositivo y apretá IMPORTAR.';};
+  if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(t).then(done,()=>{box.select();msg.textContent='Copiá el texto de arriba manualmente.';});}
+  else{box.select();msg.textContent='Copiá el texto de arriba manualmente.';}
+}
+function importConfig(){
+  const msg=document.getElementById('cfgMsg');
+  try{
+    const c=JSON.parse(document.getElementById('cfgBox').value.trim());
+    if(!Array.isArray(c.players)||!c.periodRules)throw new Error('formato');
+    ['1Q','3Q','HT','FIN'].forEach(p=>{if(!c.periodRules[p])c.periodRules[p]={...DEFAULT_PERIOD_RULES};});
+    CONFIG=c;registerCustomEmojis();saveConfig(CONFIG);renderAdminPlayers();renderPeriodRules(activePTab);initPlayersGrid();
+    msg.textContent='✓ Configuración importada';
+  }catch(e){msg.textContent='⚠️ El texto no es una configuración válida';}
 }
 function saveAdmin(){
   autoSaveRules();initPlayersGrid();
