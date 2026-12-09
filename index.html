@@ -249,7 +249,9 @@ canvas{border-radius:3px;display:block;width:100%;max-width:540px;height:auto;}
       <div class="save-ok" id="saveOk">✓ GUARDADO</div>
       <div class="admin-section" style="margin-top:28px">
         <div class="admin-section-title">🔄 Sincronizar dispositivos</div>
-        <button class="btn-save-admin" onclick="exportConfig()">📤 COPIAR CONFIGURACIÓN</button>
+        <button class="btn-save-admin" onclick="exportFile()">📁 ENVIAR / DESCARGAR ARCHIVO</button>
+        <label class="btn-save-admin" style="display:block;text-align:center;cursor:pointer;margin-top:8px">📂 CARGAR ARCHIVO<input type="file" accept=".json,application/json" style="display:none" onchange="importFile(this)"></label>
+        <button class="btn-save-admin" onclick="exportConfig()" style="background:#222">📤 O COPIAR COMO TEXTO</button>
         <textarea id="cfgBox" placeholder="Pegá acá todas las partes (una debajo de otra) y apretá IMPORTAR" style="width:100%;height:70px;margin-top:10px;background:#111;color:#ccc;border:1px solid #333;font-size:.7rem;padding:8px"></textarea>
         <button class="btn-save-admin" onclick="importConfig()">📥 IMPORTAR CONFIGURACIÓN</button>
         <div id="cfgMsg" style="font-size:.75rem;color:#888;margin-top:8px"></div>
@@ -800,7 +802,7 @@ function uploadEmoji(i,inp){
   const f=inp.files&&inp.files[0];if(!f)return;
   const rd=new FileReader();
   rd.onload=e=>{const im=new Image();im.onload=()=>{
-    const S=128,c=document.createElement('canvas');c.width=c.height=S;const x=c.getContext('2d');
+    const S=96,c=document.createElement('canvas');c.width=c.height=S;const x=c.getContext('2d');
     const k=Math.min(S/im.width,S/im.height),w=im.width*k,h=im.height*k;
     x.drawImage(im,(S-w)/2,(S-h)/2,w,h);
     // sacar fondo negro conectado a los bordes
@@ -823,13 +825,28 @@ function autoSaveRules(){
   saveConfig(CONFIG);
 }
 let _cfgParts=[];
-function exportConfig(){
-  // se parte en trozos chicos para que entren en WhatsApp (límite de largo por mensaje)
-  const txt=btoa(unescape(encodeURIComponent(JSON.stringify(CONFIG))));
-  const SZ=12000,n=Math.ceil(txt.length/SZ);_cfgParts=[];
+function smallImg(src,S){return new Promise(res=>{const im=new Image();im.onload=()=>{const c=document.createElement('canvas');c.width=c.height=S;const x=c.getContext('2d');const k=Math.min(S/im.width,S/im.height);x.drawImage(im,(S-im.width*k)/2,(S-im.height*k)/2,im.width*k,im.height*k);res(c.toDataURL('image/png'));};im.onerror=()=>res(src);im.src=src;});}
+async function compactConfig(){
+  const c=JSON.parse(JSON.stringify(CONFIG));
+  for(const p of c.players)if(p.img)p.img=await smallImg(p.img,80);
+  return c;
+}
+async function exportConfig(){
+  const msg=document.getElementById('cfgMsg');msg.textContent='Preparando…';
+  const txt=btoa(unescape(encodeURIComponent(JSON.stringify(await compactConfig()))));
+  const SZ=30000,n=Math.ceil(txt.length/SZ);_cfgParts=[];
   for(let i=0;i<n;i++)_cfgParts.push('BA1|'+(i+1)+'/'+n+'|'+txt.slice(i*SZ,(i+1)*SZ));
-  const msg=document.getElementById('cfgMsg');
-  msg.innerHTML='Copiá y mandá cada parte por separado (en orden):<br>'+_cfgParts.map((_,i)=>`<button class="btn-save-admin" style="margin-top:6px" onclick="copyPart(${i},this)">📋 COPIAR PARTE ${i+1} DE ${n}</button>`).join('');
+  msg.innerHTML=(n>1?'Copiá y mandá cada parte por separado (en orden):<br>':'Copiá y pegalo en el otro dispositivo:<br>')+_cfgParts.map((_,i)=>`<button class="btn-save-admin" style="margin-top:6px" onclick="copyPart(${i},this)">📋 COPIAR${n>1?' PARTE '+(i+1)+' DE '+n:''}</button>`).join('');
+}
+async function exportFile(){
+  const blob=new Blob([JSON.stringify(await compactConfig())],{type:'application/json'});
+  const f=new File([blob],'blazers-config.json',{type:'application/json'});
+  try{if(navigator.canShare&&navigator.canShare({files:[f]})){await navigator.share({files:[f]});return;}}catch(e){}
+  const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='blazers-config.json';document.body.appendChild(a);a.click();document.body.removeChild(a);
+}
+function importFile(inp){
+  const f=inp.files&&inp.files[0];if(!f)return;
+  const rd=new FileReader();rd.onload=e=>{document.getElementById('cfgBox').value=e.target.result;importConfig();};rd.readAsText(f);inp.value='';
 }
 function copyPart(i,btn){
   const t=_cfgParts[i],old=btn.textContent;
