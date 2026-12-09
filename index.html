@@ -129,8 +129,8 @@ canvas{border-radius:3px;display:block;width:100%;max-width:540px;height:auto;}
     <canvas id="cardCanvas"></canvas>
     <img id="cardImg" alt="Stats">
     <div class="btn-row">
-      <button class="btn-dl" onclick="downloadStats(1080,1080)">📸 1080×1080<span class="fmt">Feed</span></button>
       <button class="btn-dl" onclick="downloadStats(1080,1350)">📸 1080×1350<span class="fmt">Portrait</span></button>
+      <button class="btn-dl" onclick="downloadStats(1080,1080)">📸 1080×1080<span class="fmt">Feed</span></button>
       <button class="btn-dl" onclick="downloadStats(1080,1920)">📸 1080×1920<span class="fmt">Stories</span></button>
     </div>
     <button class="btn-cp" onclick="copyImg('cardCanvas',this)">🖼️ COPIAR IMAGEN</button>
@@ -375,7 +375,7 @@ async function runStats(){
     try{data=JSON.parse(txt);}catch(e){throw new Error('La API no está disponible. Verificá el deploy en Vercel.');}
     if(!res.ok)throw new Error(data.error||'Error del servidor');
     statsLines=parseNba(data,quarter);
-    drawStats(1080,1080,true);
+    drawStats(1080,1350,true);
   }catch(e){showErr(e.message);}
   document.getElementById('loader').style.display='none';
   document.getElementById('genBtn').disabled=false;
@@ -528,7 +528,7 @@ function downloadStats(W,H){
     const q=document.getElementById('quarter').value,rv=(document.getElementById('rival').value||'rival').toLowerCase().replace(/\s/g,'_');
     link.download='blazers_'+q+'_'+rv+'_'+W+'x'+H+'.png';link.href=cv.toDataURL('image/png');
     document.body.appendChild(link);link.click();document.body.removeChild(link);
-    setTimeout(()=>drawStats(1080,1080,true),100);
+    setTimeout(()=>drawStats(1080,1350,true),100);
   },150);
 }
 
